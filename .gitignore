@@ -1,0 +1,22 @@
+# STM32CubeIDE
+*.log
+
+# Build folders
+Debug/
+Release/
+
+# Compiled files
+*.elf
+*.map
+*.bin
+*.hex
+*.srec
+*.lst
+*.o
+*.d
+*.a
+*.su
+*.crl
+
+# Backup files
+*.bak
