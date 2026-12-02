@@ -23,6 +23,7 @@
 /* USER CODE BEGIN Includes */
 #include <string.h>
 #include <stdio.h>
+#include <ctype.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -32,10 +33,11 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define PIN_CODE "1234"
 // Whitelist: change to your numbers
 const char *allowed_numbers[] = {
-  "+201000000000",
-  "+201100000000"
+  "+201001451300",
+  "+201147963004"
 };
 #define NUMBER_COUNT (sizeof(allowed_numbers) / sizeof(allowed_numbers[0]))
 /* USER CODE END PD */
@@ -49,6 +51,8 @@ const char *allowed_numbers[] = {
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
+char tx_data[90];
+uint8_t led1_state = 0, led2_state = 0, led3_state = 0, led4_state = 0;
 char rx_line[200];
 /* USER CODE END PV */
 
@@ -57,6 +61,8 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
 /* USER CODE BEGIN PFP */
+void ControlLED(uint8_t command);
+void SendLEDStates(const char *number);
 void SendAT(const char *cmd);
 uint8_t ReadLine(char *buf, uint16_t size);
 const char *FindSender(const char *header);
@@ -110,9 +116,11 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  while (1)
-  {
-    /* USER CODE END WHILE */
+while (1)
+{
+	    /* USER CODE END WHILE */
+
+	    /* USER CODE BEGIN 3 */
 	    if (ReadLine(rx_line, sizeof(rx_line)) && strncmp(rx_line, "+CMT:", 5) == 0)
 	    {
 	      const char *sender = FindSender(rx_line);
@@ -122,10 +130,9 @@ int main(void)
 	        ProcessSMS(rx_line, sender);
 	      }
 	    }
-    /* USER CODE BEGIN 3 */
+	  }
+	  /* USER CODE END 3 */
   }
-  /* USER CODE END 3 */
-}
 
 /**
   * @brief System Clock Configuration
@@ -278,11 +285,67 @@ const char *FindSender(const char *header)
   }
   return NULL;
 }
-
-// TEMPORARY test version: delete when you add Person 2's code
 void ProcessSMS(char *text, const char *sender)
 {
-  HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_9);   // allowed SMS toggles LED1
+  // {ON, OFF} characters for LED1 to LED4
+  const char codes[4][2] = { {'9','2'}, {'3','4'}, {'5','6'}, {'7','8'} };
+  char expected[24];
+
+  // Make capitals and remove spaces at the end
+  for (char *p = text; *p; p++) *p = toupper((unsigned char)*p);
+  size_t len = strlen(text);
+  while (len > 0 && text[len - 1] == ' ') text[--len] = '\0';
+
+  snprintf(expected, sizeof(expected), "%s STATUS", PIN_CODE);
+  if (strcmp(text, expected) == 0)
+  {
+    SendLEDStates(sender);
+    return;
+  }
+
+  for (uint8_t led = 0; led < 4; led++)
+  {
+    for (uint8_t off = 0; off < 2; off++)
+    {
+      snprintf(expected, sizeof(expected), "%s LED%d %s",
+               PIN_CODE, led + 1, off ? "OFF" : "ON");
+      if (strcmp(text, expected) == 0)
+      {
+        ControlLED(codes[led][off]);
+        SendLEDStates(sender);
+        return;
+      }
+    }
+  }
+}
+
+void ControlLED(uint8_t command)
+{
+  if (command == '9') { HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_SET);   led1_state = 1; }
+  if (command == '2') { HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_RESET); led1_state = 0; }
+  if (command == '3') { HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_SET);   led2_state = 1; }
+  if (command == '4') { HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_RESET); led2_state = 0; }
+  if (command == '5') { HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_SET);   led3_state = 1; }
+  if (command == '6') { HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_RESET); led3_state = 0; }
+  if (command == '7') { HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_SET);   led4_state = 1; }
+  if (command == '8') { HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_RESET); led4_state = 0; }
+}
+
+void SendLEDStates(const char *number)
+{
+  uint8_t end = 0x1A;   // Ctrl+Z means "send"
+
+  snprintf(tx_data, sizeof(tx_data), "AT+CMGS=\"%s\"\r", number);
+  SendAT(tx_data);      // start an SMS to this number
+
+  snprintf(tx_data, sizeof(tx_data), "LED1:%s LED2:%s LED3:%s LED4:%s",
+           led1_state ? "ON" : "OFF", led2_state ? "ON" : "OFF",
+           led3_state ? "ON" : "OFF", led4_state ? "ON" : "OFF");
+  HAL_UART_Transmit(&huart2, (uint8_t*)tx_data, strlen(tx_data), HAL_MAX_DELAY);
+  HAL_UART_Transmit(&huart2, &end, 1, HAL_MAX_DELAY);
+
+  HAL_Delay(5000);      // wait while it sends
+  __HAL_UART_CLEAR_OREFLAG(&huart2);
 }
 /* USER CODE END 4 */
 
